@@ -9,6 +9,8 @@ use kernel::mcp::{CallerOrigin, McpSystem, OuterMcpGateway};
 use kernel::{register_plugin_handshake, Kernel, Layer, DEMO_SEED};
 use serde_json::{json, Value};
 
+mod platform;
+
 const ADVISORY: &[&str] = &[
     "vector_dot",
     "cosine_similarity",
@@ -74,6 +76,7 @@ impl Host {
         json!({
             "v": 1,
             "layer": 4,
+            "platform": platform::ID,
             "handshake": self.handshake,
             "via": self.via,
             "backend": self.backend,
@@ -512,5 +515,18 @@ mod tests {
         let refused = host.handle(&bad);
         assert!(refused.contains("state_hash mismatch"));
         assert_eq!(host.state_hash(), saved);
+    }
+
+    #[test]
+    fn this_fork_is_the_apple_store_model() {
+        assert_eq!(platform::ID, "apple");
+        assert_eq!(platform::STORE, "app-store");
+        assert_eq!(platform::OS, "ios");
+        assert_eq!(platform::SHIP_HANDSHAKE, 1);
+        assert!(!platform::NATIVE_MOJO);
+        assert!(!platform::SIDELOAD);
+        assert!(Host::boot(2).is_err());
+        let podspec = include_str!("../../adapters/expo-core-bridge/ios/CoreBuildBridge.podspec");
+        assert!(podspec.contains("-force_load"));
     }
 }
