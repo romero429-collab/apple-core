@@ -526,6 +526,12 @@ mod tests {
         assert!(!platform::NATIVE_MOJO);
         assert!(!platform::SIDELOAD);
         assert!(Host::boot(2).is_err());
+        assert_eq!(platform::LAYER2, "synthetic");
+        assert_eq!(platform::BRIDGE, "swift");
+        assert_eq!(platform::UI, "caller");
+        let profile = include_str!("../../PROFILE.md");
+        assert!(profile.contains("tag `v1`"));
+        assert!(profile.contains("Mojo is not"));
         let podspec = include_str!("../../adapters/expo-core-bridge/ios/CoreBuildBridge.podspec");
         assert!(podspec.contains("-force_load"));
     }
