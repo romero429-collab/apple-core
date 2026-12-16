@@ -9,4 +9,4 @@ pub mod mcp;
 
 pub use compute::{clear_plugin_handshake, register_plugin_handshake};
 pub use hashutil::hash_strings;
-pub use kernel::{mojo_linked, Kernel, Layer, DEMO_SEED};
+pub use kernel::{Kernel, Layer, DEMO_SEED};

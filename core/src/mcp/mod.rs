@@ -43,12 +43,18 @@ impl McpSystem {
         origin: CallerOrigin,
     ) -> Result<InnerMcpHandle, &'static str> {
         if !origin.is_inner() {
-            return Err("SECURITY_DENIED: InnerMcpHandle restricted to Layer 1 and Layer 2 origins");
+            return Err(
+                "SECURITY_DENIED: InnerMcpHandle restricted to Layer 1 and Layer 2 origins",
+            );
         }
         let token = self.token_for(origin)?;
         let caller = CallerContext::bind(session_id, origin.as_str(), token);
         Ok(InnerMcpHandle {
-            server: MainframeMcpServer::bind(Arc::clone(&self.kernel), caller, Arc::clone(&self.audit)),
+            server: MainframeMcpServer::bind(
+                Arc::clone(&self.kernel),
+                caller,
+                Arc::clone(&self.audit),
+            ),
         })
     }
 
@@ -64,7 +70,11 @@ impl McpSystem {
         let token = self.token_for(origin)?;
         let caller = CallerContext::bind(session_id, origin.as_str(), token);
         Ok(OuterMcpGateway {
-            server: MainframeMcpServer::bind(Arc::clone(&self.kernel), caller, Arc::clone(&self.audit)),
+            server: MainframeMcpServer::bind(
+                Arc::clone(&self.kernel),
+                caller,
+                Arc::clone(&self.audit),
+            ),
         })
     }
 

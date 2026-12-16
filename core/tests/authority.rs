@@ -1,4 +1,4 @@
-use kernel::{mojo_linked, Kernel, Layer, DEMO_SEED};
+use kernel::{Kernel, Layer, DEMO_SEED};
 use serde_json::{json, Value};
 
 fn boot() -> Kernel {
@@ -18,7 +18,9 @@ fn send(kernel: &mut Kernel, id: &str, layer: Layer, op: &str, payload: Value) -
 }
 
 fn code(body: &Value) -> Option<&str> {
-    body.get("error").and_then(|e| e.get("code")).and_then(Value::as_str)
+    body.get("error")
+        .and_then(|e| e.get("code"))
+        .and_then(Value::as_str)
 }
 
 #[test]
@@ -42,9 +44,21 @@ fn capability_is_bound_to_its_layer() {
 #[test]
 fn authorized_write_then_read() {
     let mut kernel = boot();
-    let put = send(&mut kernel, "w", Layer::Ui, "state.put", json!({"key": "k", "value": {"n": 1}}));
+    let put = send(
+        &mut kernel,
+        "w",
+        Layer::Ui,
+        "state.put",
+        json!({"key": "k", "value": {"n": 1}}),
+    );
     assert!(put["ok"].as_bool().unwrap());
-    let get = send(&mut kernel, "r", Layer::Ui, "state.get", json!({"key": "k"}));
+    let get = send(
+        &mut kernel,
+        "r",
+        Layer::Ui,
+        "state.get",
+        json!({"key": "k"}),
+    );
     assert!(get["ok"].as_bool().unwrap());
     assert_eq!(get["result"]["value"]["n"], 1);
 }
@@ -94,22 +108,74 @@ fn core_is_not_a_bus_participant() {
     let body: Value = serde_json::from_str(&kernel.dispatch_json(&raw.to_string())).unwrap();
     assert!(!body["ok"].as_bool().unwrap());
     assert_eq!(code(&body), Some("denied"));
-    assert!(body["error"]["detail"].as_str().unwrap().contains("not a bus participant"));
+    assert!(body["error"]["detail"]
+        .as_str()
+        .unwrap()
+        .contains("not a bus participant"));
 }
 
 #[test]
 fn due_tasks_follow_the_supplied_clock() {
     let mut kernel = boot();
-    assert!(send(&mut kernel, "t1", Layer::Ui, "task.schedule", json!({"id": "early", "due_ms": 1000, "label": "a"}))["ok"].as_bool().unwrap());
-    assert!(send(&mut kernel, "t2", Layer::Ui, "task.schedule", json!({"id": "late", "due_ms": 5000, "label": "b"}))["ok"].as_bool().unwrap());
-    let at_1000 = send(&mut kernel, "d1", Layer::Host, "task.due", json!({"now_ms": 1000}));
-    let ids: Vec<&str> = at_1000["result"]["tasks"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
+    assert!(send(
+        &mut kernel,
+        "t1",
+        Layer::Ui,
+        "task.schedule",
+        json!({"id": "early", "due_ms": 1000, "label": "a"})
+    )["ok"]
+        .as_bool()
+        .unwrap());
+    assert!(send(
+        &mut kernel,
+        "t2",
+        Layer::Ui,
+        "task.schedule",
+        json!({"id": "late", "due_ms": 5000, "label": "b"})
+    )["ok"]
+        .as_bool()
+        .unwrap());
+    let at_1000 = send(
+        &mut kernel,
+        "d1",
+        Layer::Host,
+        "task.due",
+        json!({"now_ms": 1000}),
+    );
+    let ids: Vec<&str> = at_1000["result"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap())
+        .collect();
     assert_eq!(ids, ["early"]);
-    let before = send(&mut kernel, "d2", Layer::Host, "task.due", json!({"now_ms": 4999}));
-    let ids: Vec<&str> = before["result"]["tasks"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
+    let before = send(
+        &mut kernel,
+        "d2",
+        Layer::Host,
+        "task.due",
+        json!({"now_ms": 4999}),
+    );
+    let ids: Vec<&str> = before["result"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap())
+        .collect();
     assert_eq!(ids, ["early"]);
-    let at_5000 = send(&mut kernel, "d3", Layer::Host, "task.due", json!({"now_ms": 5000}));
-    let ids: Vec<&str> = at_5000["result"]["tasks"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
+    let at_5000 = send(
+        &mut kernel,
+        "d3",
+        Layer::Host,
+        "task.due",
+        json!({"now_ms": 5000}),
+    );
+    let ids: Vec<&str> = at_5000["result"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap())
+        .collect();
     assert_eq!(ids, ["early", "late"]);
 }
 
@@ -134,18 +200,43 @@ fn missing_capability_does_not_move_the_hash() {
 #[test]
 fn outer_layer_cannot_grant() {
     let mut kernel = boot();
-    let body = send(&mut kernel, "grant", Layer::Ui, "cap.issue", json!({"layer": "ui", "scope": "peripheral"}));
+    let body = send(
+        &mut kernel,
+        "grant",
+        Layer::Ui,
+        "cap.issue",
+        json!({"layer": "ui", "scope": "peripheral"}),
+    );
     assert!(!body["ok"].as_bool().unwrap());
     assert_eq!(code(&body), Some("denied"));
-    assert!(body["error"]["detail"].as_str().unwrap().contains("cannot grant"));
+    assert!(body["error"]["detail"]
+        .as_str()
+        .unwrap()
+        .contains("cannot grant"));
 }
 
 #[test]
 fn object_key_order_is_not_part_of_the_state() {
     let mut left = boot();
     let mut right = boot();
-    assert!(send(&mut left, "p", Layer::Ui, "state.put", json!({"key": "obj", "value": {"b": 1, "a": 2}}))["ok"].as_bool().unwrap());
-    assert!(send(&mut right, "p", Layer::Ui, "state.put", json!({"key": "obj", "value": {"a": 2, "b": 1}}))["ok"].as_bool().unwrap());
+    assert!(send(
+        &mut left,
+        "p",
+        Layer::Ui,
+        "state.put",
+        json!({"key": "obj", "value": {"b": 1, "a": 2}})
+    )["ok"]
+        .as_bool()
+        .unwrap());
+    assert!(send(
+        &mut right,
+        "p",
+        Layer::Ui,
+        "state.put",
+        json!({"key": "obj", "value": {"a": 2, "b": 1}})
+    )["ok"]
+        .as_bool()
+        .unwrap());
     assert_eq!(left.state_hash(), right.state_hash());
 }
 
@@ -162,7 +253,10 @@ fn overflow_is_refused_before_a_job_exists() {
     );
     assert!(!body["ok"].as_bool().unwrap());
     assert_eq!(code(&body), Some("invariant"));
-    assert!(body["error"]["detail"].as_str().unwrap().contains("overflow"));
+    assert!(body["error"]["detail"]
+        .as_str()
+        .unwrap()
+        .contains("overflow"));
     assert_eq!(kernel.state_hash(), before);
     let jobs = send(&mut kernel, "list", Layer::Bridge, "job.list", json!({}));
     assert!(jobs["result"]["jobs"].as_array().unwrap().is_empty());
@@ -171,8 +265,22 @@ fn overflow_is_refused_before_a_job_exists() {
 #[test]
 fn replay_reproduces_the_state_hash() {
     let mut kernel = boot();
-    assert!(send(&mut kernel, "w", Layer::Ui, "state.put", json!({"key": "k", "value": {"n": 7}}))["ok"].as_bool().unwrap());
-    let body = send(&mut kernel, "replay", Layer::Bridge, "log.replay", json!({}));
+    assert!(send(
+        &mut kernel,
+        "w",
+        Layer::Ui,
+        "state.put",
+        json!({"key": "k", "value": {"n": 7}})
+    )["ok"]
+        .as_bool()
+        .unwrap());
+    let body = send(
+        &mut kernel,
+        "replay",
+        Layer::Bridge,
+        "log.replay",
+        json!({}),
+    );
     assert!(body["ok"].as_bool().unwrap());
     assert_eq!(body["result"]["match"], true);
     assert_eq!(body["result"]["replay_hash"], kernel.state_hash());
@@ -182,7 +290,13 @@ fn replay_reproduces_the_state_hash() {
 fn same_seed_mints_the_same_tokens() {
     let a = boot();
     let b = boot();
-    for layer in [Layer::Ui, Layer::Adapter, Layer::Operator, Layer::Bridge, Layer::Host] {
+    for layer in [
+        Layer::Ui,
+        Layer::Adapter,
+        Layer::Operator,
+        Layer::Bridge,
+        Layer::Host,
+    ] {
         assert_eq!(a.token(layer), b.token(layer));
         assert!(a.token(layer).unwrap().starts_with("cap_"));
     }
@@ -194,11 +308,23 @@ fn same_seed_mints_the_same_tokens() {
 fn ui_cannot_open_camera_adapter_can() {
     let mut kernel = boot();
     let before = kernel.state_hash();
-    let denied = send(&mut kernel, "cam-ui", Layer::Ui, "peripheral.open", json!({"device": "camera"}));
+    let denied = send(
+        &mut kernel,
+        "cam-ui",
+        Layer::Ui,
+        "peripheral.open",
+        json!({"device": "camera"}),
+    );
     assert!(!denied["ok"].as_bool().unwrap());
     assert_eq!(code(&denied), Some("denied"));
     assert_eq!(kernel.state_hash(), before);
-    let opened = send(&mut kernel, "cam-ad", Layer::Adapter, "peripheral.open", json!({"device": "camera"}));
+    let opened = send(
+        &mut kernel,
+        "cam-ad",
+        Layer::Adapter,
+        "peripheral.open",
+        json!({"device": "camera"}),
+    );
     assert!(opened["ok"].as_bool().unwrap());
     assert_eq!(opened["result"]["device"], "camera");
     assert_eq!(opened["result"]["layer"], "adapter");
@@ -225,7 +351,15 @@ fn unknown_envelope_field_is_schema() {
 #[test]
 fn snapshot_roundtrip_and_tamper_detection() {
     let mut kernel = boot();
-    assert!(send(&mut kernel, "w", Layer::Ui, "state.put", json!({"key": "k", "value": {"n": 3}}))["ok"].as_bool().unwrap());
+    assert!(send(
+        &mut kernel,
+        "w",
+        Layer::Ui,
+        "state.put",
+        json!({"key": "k", "value": {"n": 3}})
+    )["ok"]
+        .as_bool()
+        .unwrap());
     let snapshot = kernel.export_snapshot();
     let restored = Kernel::import_snapshot(&snapshot).unwrap();
     assert_eq!(restored.state_hash(), kernel.state_hash());
@@ -235,36 +369,11 @@ fn snapshot_roundtrip_and_tamper_detection() {
 }
 
 #[test]
-fn mobile_handshake_failure_uses_the_layer3_router() {
+fn synthetic_miss_reroutes_to_the_host() {
     let mut kernel = boot();
-    let device = send(
-        &mut kernel,
-        "hs-device",
-        Layer::Host,
-        "operator.handshake",
-        json!({"target": "mobile"}),
-    );
-    assert!(device["ok"].as_bool().unwrap());
-    assert_eq!(device["result"]["stage"], "device");
-    assert_eq!(device["result"]["handshake"], "fail");
-    assert_eq!(device["result"]["via"], "pending");
-    assert_eq!(device["result"]["probe_expected"], 2);
-
-    let early = send(
-        &mut kernel,
-        "early",
-        Layer::Ui,
-        "compute.submit",
-        json!({"id": "dot1", "op": "dot", "input": {"a": [1, 2], "b": [3, 4]}}),
-    );
-    assert!(!early["ok"].as_bool().unwrap());
-    assert_eq!(code(&early), Some("invariant"));
-    let jobs = send(&mut kernel, "list", Layer::Bridge, "job.list", json!({}));
-    assert!(jobs["result"]["jobs"].as_array().unwrap().is_empty());
-
     let plugin = send(
         &mut kernel,
-        "hs-plugin",
+        "hs",
         Layer::Host,
         "operator.handshake",
         json!({"target": "mobile"}),
@@ -272,9 +381,8 @@ fn mobile_handshake_failure_uses_the_layer3_router() {
     assert!(plugin["ok"].as_bool().unwrap());
     assert_eq!(plugin["result"]["stage"], "plugin");
     assert_eq!(plugin["result"]["handshake"], "fail");
-    assert_eq!(plugin["result"]["device"], "fail");
-    assert_eq!(plugin["result"]["plugin"], "fail");
-    assert_eq!(plugin["result"]["via"], "bridge");
+    assert_eq!(plugin["result"]["via"], "host");
+    assert_eq!(plugin["result"]["backend"], "host");
 
     let submit = send(
         &mut kernel,
@@ -284,7 +392,7 @@ fn mobile_handshake_failure_uses_the_layer3_router() {
         json!({"id": "dot1", "op": "dot", "input": {"a": [1, 2], "b": [3, 4]}}),
     );
     assert!(submit["ok"].as_bool().unwrap());
-    assert_eq!(submit["result"]["via"], "bridge");
+    assert_eq!(submit["result"]["via"], "host");
 
     let operator = send(
         &mut kernel,
@@ -296,83 +404,64 @@ fn mobile_handshake_failure_uses_the_layer3_router() {
     assert!(!operator["ok"].as_bool().unwrap());
     assert_eq!(code(&operator), Some("denied"));
 
-    let bridged = send(
+    let hosted = send(
         &mut kernel,
-        "br",
-        Layer::Bridge,
+        "host",
+        Layer::Host,
         "compute.complete",
         json!({"id": "dot1", "output": {"value": 11}}),
     );
-    assert!(bridged["ok"].as_bool().unwrap());
-    assert_eq!(bridged["result"]["via"], "bridge");
-    assert_eq!(bridged["result"]["checked_by"], "core");
-    assert_eq!(bridged["result"]["value"], 11);
+    assert!(hosted["ok"].as_bool().unwrap());
+    assert_eq!(hosted["result"]["via"], "host");
+    assert_eq!(hosted["result"]["checked_by"], "core");
+    assert_eq!(hosted["result"]["value"], 11);
 
-    let replay = send(&mut kernel, "replay", Layer::Bridge, "log.replay", json!({}));
+    let replay = send(
+        &mut kernel,
+        "replay",
+        Layer::Bridge,
+        "log.replay",
+        json!({}),
+    );
     assert_eq!(replay["result"]["match"], true);
     assert_eq!(replay["result"]["replay_hash"], kernel.state_hash());
 }
 
 #[test]
-fn mobile_plugin_handshake_passes_only_when_the_probe_matches() {
+fn a_second_handshake_is_refused() {
     let mut kernel = boot();
-    let device = send(
-        &mut kernel,
-        "hs-device",
-        Layer::Host,
-        "operator.handshake",
-        json!({"target": "mobile", "probe": 1}),
-    );
-    assert_eq!(device["result"]["stage"], "device");
-    assert_eq!(device["result"]["handshake"], "fail");
-    assert_eq!(device["result"]["via"], "pending");
-
     let plugin = send(
         &mut kernel,
-        "hs-plugin",
+        "hs",
         Layer::Host,
         "operator.handshake",
-        json!({"target": "mobile", "probe": 2}),
+        json!({"target": "mobile"}),
     );
-    assert_eq!(plugin["result"]["stage"], "plugin");
-    if mojo_linked() {
-        assert_eq!(plugin["result"]["handshake"], "pass");
-        assert_eq!(plugin["result"]["via"], "operator");
-    } else {
-        assert_eq!(plugin["result"]["handshake"], "fail");
-        assert_eq!(plugin["result"]["via"], "bridge");
-    }
-    let status = send(&mut kernel, "st", Layer::Host, "operator.status", json!({}));
-    assert_eq!(status["result"]["device"], "fail");
-    assert_eq!(status["result"]["plugin"], plugin["result"]["plugin"]);
-    assert_eq!(status["result"]["via"], plugin["result"]["via"]);
-}
-
-#[test]
-fn device_handshake_pass_skips_the_plugin() {
-    let mut kernel = boot();
-    let device = send(
-        &mut kernel,
-        "hs-device",
-        Layer::Host,
-        "operator.handshake",
-        json!({"target": "mobile", "probe": 2}),
-    );
-    assert!(device["ok"].as_bool().unwrap());
-    assert_eq!(device["result"]["stage"], "device");
-    assert_eq!(device["result"]["handshake"], "pass");
-    assert_eq!(device["result"]["plugin"], "skipped");
-    assert_eq!(device["result"]["via"], "operator");
-
+    assert_eq!(plugin["result"]["handshake"], "fail");
+    assert_eq!(plugin["result"]["via"], "host");
     let second = send(
         &mut kernel,
-        "hs-plugin",
+        "again",
         Layer::Host,
         "operator.handshake",
         json!({"target": "mobile", "probe": 2}),
     );
     assert!(!second["ok"].as_bool().unwrap());
     assert_eq!(code(&second), Some("invariant"));
+}
+
+#[test]
+fn device_probe_is_not_a_handshake() {
+    let mut kernel = boot();
+    let device = send(
+        &mut kernel,
+        "hs",
+        Layer::Host,
+        "operator.handshake",
+        json!({"target": "desktop", "probe": 2}),
+    );
+    assert!(!device["ok"].as_bool().unwrap());
+    assert_eq!(code(&device), Some("schema"));
 }
 
 #[test]

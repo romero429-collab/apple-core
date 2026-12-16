@@ -1,5 +1,5 @@
 //! Layer 3. JSON-over-FFI. Callers pass envelopes and receive envelopes.
-//! This boundary does not grant capabilities and does not link Mojo.
+//! This boundary does not grant capabilities and does not complete a job.
 
 use crate::kernel::{Kernel, DEMO_SEED};
 use std::ffi::{CStr, CString};

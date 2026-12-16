@@ -1,17 +1,12 @@
-# Source package for the Layer 5 and Layer 6 adapter.
-# apple_static_xcframework is not loaded. rules_apple is not a module in
-# MODULE.bazel, and this host has no Xcode, so a framework rule would not
-# analyze. The podspec carries -force_load for the iOS host that does.
-# The Android shared object that does build here is
-# //operator/synthetic_mobile:synthetic_layer2_android
-# (-Wl,-z,max-page-size=16384).
+# App Store adapter sources. Swift calls the C ABI.
+# apple_static_xcframework is not loaded. rules_apple is not a module, and
+# this host has no Xcode. The podspec carries -force_load.
 
 filegroup(
     name = "expo_core_bridge",
     srcs = glob([
         "src/**",
         "ios/**",
-        "android/**",
     ]),
     visibility = ["//visibility:public"],
 )

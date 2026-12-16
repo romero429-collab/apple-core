@@ -15,8 +15,6 @@ path = "src/bin/repl.rs"
 
 [features]
 default = []
-# Layer 2. Off on iOS and Android today. On for Linux, macOS, workstation, server.
-mojo = []
 # Layer 4 HTTP MCP gateway. Off unless the process also sets enabled = true.
 http-gateway = ["dep:tokio", "dep:axum", "rmcp/transport-streamable-http-server"]
 

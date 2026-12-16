@@ -44,20 +44,11 @@ impl Host {
             via: String::new(),
             backend: String::new(),
         };
-        let device = host.dispatch_as(
-            "boot-device",
-            Layer::Host,
-            "operator.handshake",
-            &json!({"target": "mobile", "probe": 0}),
-        );
-        if device["result"]["via"] != "pending" {
-            return Err(format!("device probe did not miss: {device}"));
-        }
         let plugin = host.dispatch_as(
-            "boot-plugin",
+            "boot",
             Layer::Host,
             "operator.handshake",
-            &json!({"target": "mobile", "probe": 2}),
+            &json!({"target": "mobile"}),
         );
         if !plugin["ok"].as_bool().unwrap_or(false) {
             return Err(format!("plugin stage failed: {plugin}"));
@@ -94,7 +85,9 @@ impl Host {
         if !value.is_object() {
             return fail("schema", "line must be a JSON object");
         }
-        if value.get("capability").is_some() || value.get("layer").is_some() || value.get("token").is_some()
+        if value.get("capability").is_some()
+            || value.get("layer").is_some()
+            || value.get("token").is_some()
         {
             return fail("denied", "the client cannot present a capability");
         }
@@ -104,7 +97,10 @@ impl Host {
             "pressure" => self.pressure(&value),
             "operator" => self.advisory(&value),
             "ui" | "adapter" | "host" => self.client_op(door, &value),
-            _ => fail("schema", "door must be ui, adapter, host, operator, pressure, or mcp"),
+            _ => fail(
+                "schema",
+                "door must be ui, adapter, host, operator, pressure, or mcp",
+            ),
         }
     }
 
@@ -155,7 +151,7 @@ impl Host {
                 "ok": true,
                 "submit": submitted["result"],
                 "complete": null,
-                "detail": "plugin missed; the job stays pending on the bridge",
+                "detail": "synthetic missed; the job stays on the layer 4 reroute",
             })
             .to_string();
         }
@@ -225,7 +221,10 @@ impl Host {
 
     fn pressure(&self, value: &Value) -> String {
         let thermal = value.get("thermal").and_then(Value::as_u64).unwrap_or(99);
-        let available = value.get("available_mb").and_then(Value::as_u64).unwrap_or(0);
+        let available = value
+            .get("available_mb")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
         if thermal > u8::MAX as u64 || available > u32::MAX as u64 {
             return fail("schema", "thermal is u8 and available_mb is u32");
         }
@@ -342,9 +341,9 @@ fn run_candidate(op: &str, input: &str) -> Result<Value, String> {
     let op_c = std::ffi::CString::new(op).map_err(|_| "op contains a nul".to_string())?;
     let input_c = std::ffi::CString::new(input).map_err(|_| "input contains a nul".to_string())?;
     let rc = synthetic_layer2::core_build_mojo_execute(
-            op_c.as_ptr(),
-            input_c.as_ptr(),
-            buf.as_mut_ptr() as *mut i8,
+        op_c.as_ptr(),
+        input_c.as_ptr(),
+        buf.as_mut_ptr() as *mut i8,
         buf.len(),
     );
     if rc != 0 {
@@ -354,7 +353,10 @@ fn run_candidate(op: &str, input: &str) -> Result<Value, String> {
     let text = String::from_utf8_lossy(&buf[..end]);
     let value: Value = serde_json::from_str(&text).map_err(|_| text.to_string())?;
     if value.get("status").and_then(Value::as_str) == Some("error") {
-        let code = value.get("code").and_then(Value::as_str).unwrap_or("operator");
+        let code = value
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or("operator");
         return Err(code.to_string());
     }
     Ok(value)
@@ -406,10 +408,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(hot["unchanged"], true);
-        let throttled: Value = serde_json::from_str(&host.handle(
-            r#"{"door":"operator","op":"stream_step","payload":{"tokens":[1],"step":0}}"#,
-        ))
-        .unwrap();
+        let throttled: Value =
+            serde_json::from_str(&host.handle(
+                r#"{"door":"operator","op":"stream_step","payload":{"tokens":[1],"step":0}}"#,
+            ))
+            .unwrap();
         assert_eq!(throttled["ok"], false);
         assert_eq!(throttled["unchanged"], true);
         assert_eq!(host.state_hash(), before);
@@ -424,7 +427,9 @@ mod tests {
             r#"{"door":"ui","id":"x","op":"compute.complete","payload":{"id":"x","output":{"value":11}}}"#,
         );
         assert!(complete.contains("not a client op"));
-        let forged = host.handle(r#"{"door":"ui","id":"x","op":"state.get","capability":"nope","payload":{"key":"k"}}"#);
+        let forged = host.handle(
+            r#"{"door":"ui","id":"x","op":"state.get","capability":"nope","payload":{"key":"k"}}"#,
+        );
         assert!(forged.contains("cannot present a capability"));
         let listed = host.handle(
             r#"{"door":"mcp","origin":"ui","request":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}"#,
@@ -441,14 +446,14 @@ mod tests {
     fn code_zero_does_not_pretend_the_plugin_passed() {
         let _hold = GATE.lock().unwrap();
         let host = Host::boot(0).unwrap();
-        assert!(host.boot_line().contains("\"via\":\"bridge\""));
+        assert!(host.boot_line().contains("\"via\":\"host\""));
         let body: Value = serde_json::from_str(&host.handle(
             r#"{"door":"ui","id":"dot1","op":"compute.submit","payload":{"id":"dot1","op":"dot","input":{"a":[1,2],"b":[3,4]}}}"#,
         ))
         .unwrap();
         assert_eq!(body["ok"], true);
         assert!(body["complete"].is_null());
-        assert_eq!(body["submit"]["via"], "bridge");
+        assert_eq!(body["submit"]["via"], "host");
     }
 
     #[test]
@@ -475,15 +480,18 @@ mod tests {
         let _ = host.handle(
             r#"{"door":"ui","id":"dot1","op":"compute.submit","payload":{"id":"dot1","op":"dot","input":{"a":[1,2],"b":[3,4]}}}"#,
         );
-        let exported: Value = serde_json::from_str(&host.handle(
-            r#"{"door":"host","id":"out","op":"snapshot.export","payload":{}}"#,
-        ))
+        let exported: Value = serde_json::from_str(
+            &host.handle(r#"{"door":"host","id":"out","op":"snapshot.export","payload":{}}"#),
+        )
         .unwrap();
         assert_eq!(exported["ok"], true);
         assert_eq!(exported["seed"], false);
         assert!(exported["image"].get("seed_hex").is_none());
         assert!(exported["image"].get("seed").is_none());
-        let saved = exported["image"]["state_hash"].as_str().unwrap().to_string();
+        let saved = exported["image"]["state_hash"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let put = host.handle(
             r#"{"door":"ui","id":"put","op":"state.put","payload":{"key":"later","value":"no"}}"#,
         );
@@ -501,9 +509,8 @@ mod tests {
         let restored: Value = serde_json::from_str(&host.handle(&line)).unwrap();
         assert_eq!(restored["ok"], true);
         assert_eq!(restored["state_hash"], saved);
-        let missing = host.handle(
-            r#"{"door":"ui","id":"get","op":"state.get","payload":{"key":"later"}}"#,
-        );
+        let missing =
+            host.handle(r#"{"door":"ui","id":"get","op":"state.get","payload":{"key":"later"}}"#);
         assert!(missing.contains("not_found"));
         let ui = host.handle(r#"{"door":"ui","id":"no","op":"snapshot.export","payload":{}}"#);
         assert!(ui.contains("host door"));
@@ -518,6 +525,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::assertions_on_constants)]
     fn this_fork_is_the_apple_store_model() {
         assert_eq!(platform::ID, "apple");
         assert_eq!(platform::STORE, "app-store");

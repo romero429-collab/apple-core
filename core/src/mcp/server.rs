@@ -62,12 +62,19 @@ impl MainframeMcpServer {
         Arc::clone(&self.audit)
     }
 
-    #[tool(description = "Read one Layer 1 state record. Requires the read scope on the presented token.")]
+    #[tool(
+        description = "Read one Layer 1 state record. Requires the read scope on the presented token."
+    )]
     pub fn query_state(
         &self,
         Parameters(params): Parameters<QueryStateParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.gated("query_state", "read", json!({"key": params.key}), "state.get")
+        self.gated(
+            "query_state",
+            "read",
+            json!({"key": params.key}),
+            "state.get",
+        )
     }
 
     #[tool(description = "Schedule a task on the supplied due_ms. The kernel has no clock.")]
@@ -83,7 +90,9 @@ impl MainframeMcpServer {
         )
     }
 
-    #[tool(description = "[INNER LOCK] Write one Layer 1 state record. Hidden from the outer door.")]
+    #[tool(
+        description = "[INNER LOCK] Write one Layer 1 state record. Hidden from the outer door."
+    )]
     pub fn inner_write_state(
         &self,
         Parameters(params): Parameters<InnerWriteParams>,
@@ -124,7 +133,7 @@ impl MainframeMcpServer {
         )
     }
 
-    #[tool(description = "[INNER LOCK] Device probe, then the plugin, then the Layer 3 bridge.")]
+    #[tool(description = "[INNER LOCK] Synthetic handshake, or the host reroute.")]
     pub fn inner_execute_compute(
         &self,
         Parameters(params): Parameters<ComputeParams>,
@@ -197,7 +206,10 @@ impl MainframeMcpServer {
             .and_then(Value::as_str)
             .unwrap_or("");
         if !inner_door && (name.starts_with("inner_") || name == "execute_compute") {
-            let reason = format!("SECURITY_DENIED: origin {} cannot call {name}", self.caller.origin);
+            let reason = format!(
+                "SECURITY_DENIED: origin {} cannot call {name}",
+                self.caller.origin
+            );
             self.audit.record(
                 &self.caller.session_id,
                 self.caller.origin,
@@ -274,7 +286,7 @@ impl MainframeMcpServer {
         }
     }
 
-    #[tool(description = "Run dot through the device probe, then the plugin, then the Layer 3 bridge.")]
+    #[tool(description = "Run dot after the synthetic handshake, or the host reroute.")]
     pub fn execute_compute(
         &self,
         Parameters(params): Parameters<ComputeParams>,
@@ -290,10 +302,7 @@ impl MainframeMcpServer {
             return Ok(CallToolResult::error(vec![ContentBlock::text(reason)]));
         }
         let mut kernel = self.kernel.lock().expect("kernel lock");
-        let host = kernel
-            .token(Layer::Host)
-            .expect("host token")
-            .to_string();
+        let host = kernel.token(Layer::Host).expect("host token").to_string();
         let probe = params.device_probe.unwrap_or(-1);
         let first = dispatch(
             &mut kernel,
@@ -311,28 +320,9 @@ impl MainframeMcpServer {
                 "SECURITY_DENIED",
                 &first.detail,
             );
-            return Ok(CallToolResult::error(vec![ContentBlock::text(first.detail)]));
-        }
-        if first.via.as_deref() == Some("pending") {
-            let plugin_probe = crate::compute::linked_plugin_code().unwrap_or(-1);
-            let second = dispatch(
-                &mut kernel,
-                &host,
-                "host",
-                "hs-plugin",
-                "operator.handshake",
-                json!({"target": "mobile", "probe": plugin_probe}),
-            );
-            if !second.ok {
-                self.audit.record(
-                    &self.caller.session_id,
-                    self.caller.origin,
-                    "execute_compute",
-                    "SECURITY_DENIED",
-                    &second.detail,
-                );
-                return Ok(CallToolResult::error(vec![ContentBlock::text(second.detail)]));
-            }
+            return Ok(CallToolResult::error(vec![ContentBlock::text(
+                first.detail,
+            )]));
         }
         let submit_layer = layer_of_token(&kernel, &self.caller.token);
         let submitted = dispatch(
@@ -356,19 +346,35 @@ impl MainframeMcpServer {
                 decision,
                 &submitted.detail,
             );
-            return Ok(CallToolResult::error(vec![ContentBlock::text(submitted.detail)]));
+            return Ok(CallToolResult::error(vec![ContentBlock::text(
+                submitted.detail,
+            )]));
         }
         let via = submitted.via.clone().unwrap_or_default();
-        let (layer, token) = if via == "bridge" {
+        let (layer, token) = if via == "host" {
             (
-                "bridge",
-                kernel.token(Layer::Bridge).expect("bridge token").to_string(),
+                "host",
+                kernel.token(Layer::Host).expect("host token").to_string(),
             )
-        } else {
+        } else if via == "operator" {
             (
                 "operator",
-                kernel.token(Layer::Operator).expect("operator token").to_string(),
+                kernel
+                    .token(Layer::Operator)
+                    .expect("operator token")
+                    .to_string(),
             )
+        } else {
+            self.audit.record(
+                &self.caller.session_id,
+                self.caller.origin,
+                "execute_compute",
+                "ERROR",
+                "route is not synthetic or the host reroute",
+            );
+            return Ok(CallToolResult::error(vec![ContentBlock::text(
+                "route is not synthetic or the host reroute",
+            )]));
         };
         let value = expected_dot(&params.a, &params.b);
         let done = dispatch(
@@ -404,7 +410,9 @@ impl MainframeMcpServer {
             "ALLOWED",
             &body.to_string(),
         );
-        Ok(CallToolResult::success(vec![ContentBlock::text(body.to_string())]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(
+            body.to_string(),
+        )]))
     }
 
     fn require(&self, scope: &str) -> Result<(), String> {
@@ -441,14 +449,7 @@ impl MainframeMcpServer {
             layer_of_token(&kernel, &self.caller.token)
         };
         let mut kernel = self.kernel.lock().expect("kernel lock");
-        let outcome = dispatch(
-            &mut kernel,
-            &self.caller.token,
-            &layer,
-            method,
-            op,
-            payload,
-        );
+        let outcome = dispatch(&mut kernel, &self.caller.token, &layer, method, op, payload);
         if !outcome.ok {
             let decision = if outcome.code == "denied" {
                 "SECURITY_DENIED"
@@ -548,7 +549,9 @@ fn dispatch(
         "payload": payload,
     });
     let raw: Value = serde_json::from_str(&kernel.dispatch_json(&envelope.to_string()))
-        .unwrap_or_else(|err| json!({"ok": false, "error": {"code": "schema", "detail": err.to_string()}}));
+        .unwrap_or_else(
+            |err| json!({"ok": false, "error": {"code": "schema", "detail": err.to_string()}}),
+        );
     let ok = raw.get("ok").and_then(Value::as_bool).unwrap_or(false);
     let code = raw
         .pointer("/error/code")
@@ -574,7 +577,13 @@ fn dispatch(
 }
 
 fn layer_of_token(kernel: &Kernel, token: &str) -> String {
-    for layer in [Layer::Ui, Layer::Adapter, Layer::Operator, Layer::Bridge, Layer::Host] {
+    for layer in [
+        Layer::Ui,
+        Layer::Adapter,
+        Layer::Operator,
+        Layer::Bridge,
+        Layer::Host,
+    ] {
         if kernel.token(layer) == Some(token) {
             return layer.as_str().to_string();
         }

@@ -73,7 +73,13 @@ fn handle_jsonrpc(capability: &str, raw: &str) -> String {
             .any(|layer| guard.token(*layer) == Some(capability))
         };
         if !known {
-            audit().record("ffi", "ffi", method, "SECURITY_DENIED", "unknown capability");
+            audit().record(
+                "ffi",
+                "ffi",
+                method,
+                "SECURITY_DENIED",
+                "unknown capability",
+            );
             return rpc_result(id, true, "SECURITY_DENIED: unknown capability");
         }
         let caller = CallerContext::bind("ffi", "ffi", capability);

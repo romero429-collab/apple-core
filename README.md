@@ -1,128 +1,87 @@
-# The 6-Layer Core Build Architecture
+# Apple Core
 
-The 6-Layer Core Build Architecture: a substrate-independent blueprint centering state, persistence, and zero-trust authority in a compiled Rust core, paired with Mojo compute, hermetic Bazel builds, an auditable JSON-over-FFI bridge, Expo/React UI, and thin native platform adapters—running from edge devices to multi-tenant server fleets.
+Apple Core is the App Store build of the six-layer kernel. It keeps a single Rust authority for state, persistence, and checks, and it links a synthetic operator for compute. The repository is a fork of [The 6-Layer Core Build Architecture](https://github.com/romero429-collab/The-6-layer-core-build-architecture) at tag `v1` (`a6f8203`). Changes in this tree stay here. They are not merged back onto that tag. [amazon-core](https://github.com/romero429-collab/amazon-core) and [android-core](https://github.com/romero429-collab/android-core) are separate store forks.
 
+The target is the Apple App Store on iOS, not Play and not Vega OS. The shipping compute artifact is a static archive. The podspec passes `-force_load`, because Xcode strips a static archive when Swift never names the C symbols. This repository does not contain a Mojo toolchain, a Kotlin adapter, or a 16 KB Android shared library. `rules_apple` is not loaded, and this tree does not build an XCFramework.
 
-This fork is the Apple store model. It is Contract 1 from tag `v1` (`a6f8203`) plus one build rule.
+## Contract
 
-The shipping artifact is a static archive. The podspec passes `-force_load`, because Xcode strips a static archive when Swift never names the C symbols. Handshake `2` is not a store build: App Store does not allow this process to load a downloaded native library. Handshake `1` is the synthetic operator. `rules_apple` is still not loaded here, and this tree does not build an XCFramework.
+A downstream project depends on this repository and talks to the `core-host` process. It does not link a second kernel, and it does not send a capability, a layer code, or a seed.
 
-The base repository stays [The-6-layer-core-build-architecture](https://github.com/romero429-collab/The-6-layer-core-build-architecture) at tag `v1`. Do not push this fork back onto that tag.
-
-## Contract 1
-
-This is the shareable surface. Another project depends on this repository and talks to `core-host`. It does not link a second kernel.
-
-| Frozen | Rule |
+| Subject | Rule |
 |---|---|
-| State | One kernel. SHA-256 of the canonical state. `log.replay` must match. |
-| Commit | Only integer `dot`. Length 1..=64, equal lengths, overflow refused, recomputed by Layer 1. `[1,2]·[3,4]=11`. |
-| Advisory | `vector_dot`, `cosine_similarity`, `matmul_q8`, `stream_step` run in the code-`1` library. They are not kernel ops. |
-| Doors | `ui`, `adapter`, `host`, `operator` (advisory only), `pressure`, `mcp`. The client sends no `capability`, no `layer`, and no seed. |
-| MCP | Outer door only. `query_state` and `schedule_task`. `inner_*` is `SECURITY_DENIED`. |
-| Snapshot | `snapshot.export` and `snapshot.import` are host-door ops. The image has `schema`, `log`, and `state_hash`. It has no `seed_hex`. Import uses the seed already in the process and refuses a mismatch. |
-| Handshake | `1` synthetic, completes `dot` on the operator route. `0` stub, job stays pending on the bridge. `2` is the desktop Mojo target and is not loaded by this process. |
+| State | One kernel. The state hash is SHA-256 of the canonical encoding. `log.replay` must reproduce that hash. |
+| Commit | The only committed compute operation is integer `dot`. Each vector is `i64`, length 1 through 64, and the lengths must match. Overflow is refused before a job is stored. Layer 1 recomputes the product. `[1, 2] · [3, 4] = 11`. |
+| Advisory | `vector_dot`, `cosine_similarity`, `matmul_q8`, and `stream_step` may run inside the synthetic library. They are not kernel operations, and they do not enter the hash. |
+| Doors | The doors are `ui`, `adapter`, `host`, `operator`, `pressure`, and `mcp`. The operator door accepts advisory calls only. |
+| MCP | The process exposes the outer door only. The tools are `query_state` and `schedule_task`. A call whose name starts with `inner_` is `SECURITY_DENIED`. |
+| Snapshot | `snapshot.export` and `snapshot.import` are host-door operations. The image carries `schema`, `log`, and `state_hash`. It does not carry `seed_hex`. Import uses the seed already held by the process and rejects a hash mismatch. |
+| Handshake | Code `1` selects the synthetic operator. Any other code, including `0` and `2`, sets the route to `host`. |
 
-Not in Contract 1: `candle-core`, `rules_apple`, an inner door on `core-host`, a runtime `dlopen` of Mojo, and a Layer 5 or Layer 6 application. Those callers are other repositories. They speak this contract.
-
-```bash
-cargo run -p core-host -- --handshake 1
-cargo test -p core-host
-cargo test --workspace
-bazel test //...
-```
-
-## Specification
-
-Yes—that is actually one of the cleanest advantages of keeping your 6-layer diagram and specification intact.
-
-Because Layer 1 (Rust Core) holds all state, rules, persistence, and authority—and Layer 2 (Mojo / Operator) is strictly a subordinate compute layer governed by Rust—you don't need to redraw or alter the architecture at all. On mobile targets today, Layer 2 simply steps aside (or compiles as a no-op / feature-gated stub in Bazel) without breaking any downstream contracts:
-
-- On iOS & Android today: Bazel compiles Layers 1, 3, 4, 5, and 6. Your Rust Core handles local logic, SQLite, scheduling, and rules directly, while any heavy on-device ML/speech/OCR is either handled by Rust crates or delegated over the JSON-over-FFI bridge to your Layer 6 Swift/Kotlin native adapters. Layer 2 (Mojo) sits dormant on the side with zero structural changes.
-- On Linux, macOS, Desktop Workstations, & Server Fleets (and mobile once Modular ships ARM64 iOS/Android targets): Bazel turns the Layer 2 Mojo feature flag on, and your high-throughput AI compute, vector math, and simulation workloads plug straight into the exact same Rust Core boundary.
-
-Treating Layer 2 as compile-time optional on mobile today and hot-pluggable as mobile toolchains catch up keeps your 6-layer standard 100% consistent across every repository, diagram, and deployment target.
+This contract does not include `candle-core`, `rules_apple`, `rules_mojo`, an inner door on `core-host`, or a runtime load of a native Mojo library.
 
 ## Layers
 
-The diagram is unchanged. Slots 3, 4, and 5 are the three compile targets already named by this repository: the JSON-over-FFI bridge, the host that supplies the clock, and the Expo/React UI.
+Layer 1 holds the state. The other layers do not.
 
-| # | Name | Holds state | This tree |
+| Layer | Role | Holds state | In this tree |
 |---|---|---|---|
-| 1 | Core | Yes. Rules, snapshot persistence, scheduling, authority. | `core/` |
-| 2 | Operator (Mojo) | No. Subordinate compute. | `operator/stub.mojo` or `operator/operator.mojo` |
-| 3 | Bridge | No. JSON-over-FFI. | `bridge/kernel.h`, `core/src/ffi.rs` |
-| 4 | Host | No. Supplies `now_ms`. The core never reads a clock. | `host/clock.rs` |
-| 5 | Ui | No. Expo/React. Cannot open the camera. Cannot grant. | `ui/client.ts` |
-| 6 | Adapter | No. Swift/Kotlin. Camera and the other device scopes. | `adapter/` |
+| 1 | Core. Rules, snapshots, scheduling, and authority. | Yes | `core/` |
+| 2 | Operator. Subordinate compute. Static archive. | No | `operator/synthetic_mobile` |
+| 3 | Bridge. JSON over a C boundary. It does not complete a job. | No | `bridge/kernel.h`, `core/src/ffi.rs` |
+| 4 | Host. Supplies `now_ms`. The kernel does not read a clock. | No | `host/` |
+| 5 | Caller. Cannot open a device and cannot grant a capability. | No | Door lines. The caller holds no token. |
+| 6 | Swift. The podspec passes `-force_load`. No Kotlin. | No | `adapters/expo-core-bridge/ios` |
 
-```text
-Build(t) = L1 ⊗ L3 ⊗ L4 ⊗ L5 ⊗ L6 ⊗ (O if mojo(t) = on, else 1)
-```
+The build is Layer 1, the bridge, the host, the Swift caller, and the synthetic archive.
 
-`1` is the stub: same request and result channel, linked implementation is `operator/stub.mojo`. The public type of the build does not change.
+## Handshake
 
-| Target | `mojo` | Heavy on-device work |
-|---|---|---|
-| iOS, Android today | off | Rust in Layer 1, or JSON-over-FFI into Layer 6 |
-| Linux, macOS, workstation, server | on | Layer 2, called only by Layer 1 |
-| Mobile after Modular ships ARM64 iOS/Android | on | Same Layer 1 boundary. The flag flips. Contracts do not. |
+The host makes one handshake call, and the target must be `mobile`. A second call is refused. A desktop target is refused. The chosen route is part of the state hash, so replay follows the same route.
 
-The stub must finish every call. A missing symbol, a panic, or a future that never resolves is a contract break. A result is data. Layer 1 accepts it only when it matches the value Layer 1 recomputes.
+1. **Synthetic.** A registered handshake that returns `1` routes the job to the operator. Layer 1 still recomputes integer `dot` before the hash moves.
+2. **Host reroute.** Any other return, including `0` and `2`, sets `via` to `host`. The operator cannot complete that job. The host can. Layer 1 checks the product in either case.
 
-## Mobile handshake
-
-Two probes, in order. The same value both times: `dot([1, 1], [1, 1]) = 2`. Layer 3 is not used until both have failed.
-
-1. Device. The host runs the probe on the mobile device itself. A match routes later jobs to the operator and skips the plugin. A miss leaves the route `pending`.
-2. Plugin. Tried only after the device miss. A registered `core_build_plugin_handshake` decides the backend: `2` is native Mojo, `1` is the synthetic mobile operator, `0` is the stub. With nothing registered, the JSON probe has to be 2 and the Mojo feature has to be linked. `1` and `2` both route to the operator. The state hash does not record which one. `0` fails.
-3. Bridge. If the plugin also misses, Layer 1 routes the job through Layer 3. The bridge may complete it. The operator may not. The core still checks the integer product. Floats are not committed.
-
-A job submitted while the route is `pending` is refused and no job is stored. Desktop skips both probes. The route is part of the state hash, so replay runs the two probes in the same order.
+A missing symbol, a panic, or a call that never returns breaks the contract. A result is data. Layer 1 accepts it only when it matches the value Layer 1 recomputes.
 
 ## Authority
 
-Layer 1 is not a bus participant. An outer layer cannot grant. A capability is bound to the layer it was minted for. The UI token cannot open the camera; the adapter token can. A missing capability does not move the state hash. Object key order is not part of the state. Overflow is refused before a job exists. Replay of the command log reproduces the state hash. A snapshot round-trips, and a tampered snapshot is rejected. The same seed mints the same tokens. Due tasks follow the supplied `now_ms`, not a wall clock.
+Layer 1 is not a participant on the bus. An outer layer cannot grant or revoke a capability. A capability is bound to the layer that minted it. The UI token cannot open the camera. The adapter token can. A missing capability does not move the state hash. Object key order is not part of the state. Overflow is refused before a job exists. Replay of the command log reproduces the state hash. A snapshot round-trips, and a tampered snapshot is rejected. The same seed mints the same tokens. Due tasks follow the `now_ms` supplied by the caller, not a wall clock.
 
-The durable image is that snapshot. Import recomputes the hash and rejects a mismatch, which is the check a SQLite row must pass before the core will treat the bytes as state. The core does not trust the file.
+The snapshot is the durable image. Import recomputes the hash and rejects a mismatch. The kernel export contains the seed. The host door removes `seed_hex` before the image leaves the process, and import restores that seed only in memory.
 
-## Host
+## Host process
 
-`core-host` is Layer 4. It boots the kernel, misses the device probe on purpose, then registers handshake `1` (synthetic) or `0` (stub). The boot line has no seed and no token. The client cannot pass `capability`. `compute.complete` is not a client op: on handshake `1` the process runs `dot` in the establishment and Layer 1 recomputes the product. On handshake `0` the job stays pending on the bridge. Advisory ops and pressure never enter the hash. The inner lock is not opened.
+`core-host` is the Layer 4 process. It registers handshake `1` or handshake `0` and then reads commands from standard input. The boot line reports the handshake, the route, and the state hash. It does not report the seed or a token.
+
+`compute.complete` is not a client operation. On handshake `1`, the process runs `dot` in the synthetic library and Layer 1 recomputes the product. On handshake `0`, the route is `host` and this process leaves the job pending. Advisory operations and pressure reports never enter the hash. The process does not open the inner lock.
 
 ```bash
 cargo run -p core-host -- --handshake 1
-cargo test -p core-host
 ```
 
 ## Build
 
-One Bazel ruleset, not a second plugin. `//bazel:defs.bzl` is the package. It compiles Layer 2 with `rules_mojo` on desktop and server, and [operator/synthetic_mobile](operator/synthetic_mobile) on iOS and Android. The C stub remains `//:core_build_layer2_mobile_stub`. It does not compile a second copy of Layer 1, and it does not put the Mojo library in the Rust crate's deps. The host links `//:core_build_layer2` beside `//core:kernel`.
+`//:core_build_layer2` is the synthetic static archive in [operator/synthetic_mobile](operator/synthetic_mobile). `//:core_build_layer2_mobile_stub` returns handshake `0`, which the kernel treats as the host reroute. The host links the synthetic archive beside `//core:kernel`.
 
-That select is build time. The runtime sequence is unchanged: device probe, then the plugin, then the Layer 3 bridge. A host may register the C handshake from `//:core_build_layer2`. Code `2` is native Mojo. Code `1` is the synthetic operator. Code `0` fails the plugin stage even when the JSON probe is 2. If nothing is registered, the JSON probe is used, and only when the crate is built with `--features mojo`.
+The Swift bridge is [adapters/expo-core-bridge/ios](adapters/expo-core-bridge/ios). `CoreBuildBridge.podspec` passes `-force_load`. It does not mint a capability from the caller.
 
-Layer 6 may call `core_build_update_device_pressure(thermal_level, available_mb)`. Thermal `3`, or fewer than 256 MiB free, returns `RESOURCE_THROTTLED` before the call runs. Thermal `2`, or fewer than 512 MiB free, cuts the 128 MiB ceiling in half. The master rule is Sector 2: only integer `dot` (`i64`, length 1..=64, equal lengths, overflow refused, recomputed by Layer 1) enters the state hash and `log.replay`. `matmul_q8`, `vector_dot`, `cosine_similarity`, and `stream_step` may run in the code-`1` library. They are not kernel ops. `int_dot` is not a name. `candle-core` is not a dependency. `rules_apple` is not a module.
+Pressure is reported with `core_build_update_device_pressure(thermal_level, available_mb)`. Thermal level `3`, or fewer than 256 MiB free, returns `RESOURCE_THROTTLED` before the call runs. Thermal level `2`, or fewer than 512 MiB free, cuts the 128 MiB advisory ceiling in half. Only integer `dot` enters the state hash and `log.replay`. `int_dot` is not an operation name.
 
-[schemas/bridge.schema.json](schemas/bridge.schema.json) is the outer-door contract. `query_state` takes `key`. `schedule_task` takes `id`, `title`, and `due_ms`. `inner_*` is not in that list. `bazel test //schemas:bridge_schema_parity_test` fails if an outer method starts with `inner_` or if the synthetic operator and the Mojo file disagree on the op names.
+[schemas/bridge.schema.json](schemas/bridge.schema.json) is the outer-door schema. `query_state` takes `key`. `schedule_task` takes `id`, `title`, and `due_ms`. `bazel test //schemas:bridge_schema_parity_test` fails if an outer method starts with `inner_` or if the synthetic operator drops a schema operation.
 
-The Layer 6 sources live in [adapters/expo-core-bridge](adapters/expo-core-bridge). They present a boot token to `core_mcp_dispatch`. An XCFramework is not built in this sandbox. `rules_apple` is not a module here, and there is no Xcode. The podspec is where `-force_load` belongs, so the iOS linker does not strip the C symbols. The Android page-aligned shared object is `//operator/synthetic_mobile:synthetic_layer2_android`.
-
-## In-process MCP
-
-Layer 1 exposes one `rmcp` 3.14 engine in [core/src/mcp](core/src/mcp), with two doors over the same kernel. `open_inner_lock` is Layer 1 and the operator, in-process only. `open_outer_gateway` is the UI, the adapter, the bridge, and FFI. The outer door does not list `inner_*` tools, and calling one by name is `SECURITY_DENIED` even if the presented token would have been allowed to write on the bus. FFI is always the outer door. There is no origin code that mints a scope. A denied call stays in the MCP frame log and does not move the state hash. An accepted call is a kernel command, so `log.replay` reproduces it.
-
-The Layer 4 HTTP gateway is `start_opt_in_http_gateway`. `enabled` defaults to `false`. The socket is compiled only with `--features http-gateway` or `bazel build //core:kernel --//bazel/flags:enable_http_mcp_gateway=True`. HTTP callers get the bridge token, which is read-only.
+The resolved modules are `platforms` 1.1.0, `rules_cc` 0.2.17, `rules_python` 1.7.0, and `rules_rust` 0.75.0.
 
 ```bash
-cargo test
+cargo test --workspace
 cargo test -p core-host
-cargo test --features mojo
-bazel test //operator/synthetic_mobile:synthetic_layer2_test
-bazel test //schemas:bridge_schema_parity_test
-bazel build //:core_build_layer2_mobile_stub
-bazel build //operator/synthetic_mobile:synthetic_layer2
-bazel build //operator/synthetic_mobile:synthetic_layer2_android
+bazel test //...
+bazel build //:core_build_layer2
 bazel build //core:kernel
 ```
 
-`--features mojo` does not move the acceptance check. The feature is off unless you pass it. iOS and Android do not use it. They link `//operator/synthetic_mobile:synthetic_layer2` through the Bazel select. The resolved modules are `platforms` 1.1.0, `rules_cc` 0.2.17, `rules_python` 1.7.0, `rules_mojo` 0.8.0, and `rules_rust` 0.75.0.
+## In-process MCP
+
+Layer 1 exposes one `rmcp` 3.14 engine in [core/src/mcp](core/src/mcp). The same kernel stands behind both doors. `open_inner_lock` is available only in process, to Layer 1 and the operator. `open_outer_gateway` serves the UI, the adapter, the bridge, and the foreign-function boundary. The outer door neither lists nor runs `inner_*` tools. A denied call remains in the MCP frame log and does not move the state hash. An accepted call is a kernel command, so `log.replay` reproduces it.
+
+The HTTP gateway, `start_opt_in_http_gateway`, is compiled only with `--features http-gateway` or `bazel build //core:kernel --//bazel/flags:enable_http_mcp_gateway=True`. It stays disabled unless the process also sets `enabled` to true. HTTP callers receive the bridge token, which is read-only.

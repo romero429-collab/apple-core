@@ -1,5 +1,5 @@
 //! Synthetic Layer 2 for iOS and Android.
-//! Handshake code 1. Native Mojo is 2. The stub is 0.
+//! App Store Layer 2. Handshake code 1. A return of anything else is the host reroute.
 //! `dot` is the only result Layer 1 will commit.
 //! Float results are scaled by 10^5 and are not written into the state hash.
 //! The arithmetic is portable on purpose. A Metal or NEON matmul would make
@@ -38,6 +38,7 @@ pub extern "C" fn core_build_update_device_pressure(thermal_level: u8, available
 }
 
 #[no_mangle]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "C" fn core_build_mojo_execute(
     kernel_op: *const c_char,
     input_json: *const c_char,
@@ -167,7 +168,12 @@ fn matmul(input_json: &str, ceiling: usize) -> Result<String, &'static str> {
     let inner = json_usize(input_json, "\"inner\"").ok_or("INVALID_INPUT_JSON")?;
     let lhs = array_after(input_json, "\"lhs\"").ok_or("INVALID_INPUT_JSON")?;
     let rhs = array_after(input_json, "\"rhs\"").ok_or("INVALID_INPUT_JSON")?;
-    if rows == 0 || cols == 0 || inner == 0 || rows > MAX_DOT_LEN || cols > MAX_DOT_LEN || inner > MAX_DOT_LEN
+    if rows == 0
+        || cols == 0
+        || inner == 0
+        || rows > MAX_DOT_LEN
+        || cols > MAX_DOT_LEN
+        || inner > MAX_DOT_LEN
     {
         return Err("DIMENSION_MISMATCH");
     }
@@ -209,7 +215,9 @@ fn stream_step(input_json: &str, ceiling: usize) -> Result<String, &'static str>
             release(bytes.max(1));
             return Err("DOT_REQUIRES_INTEGERS");
         }
-        acc = acc.wrapping_mul(1_099_511_628_211).wrapping_add(*token as i64);
+        acc = acc
+            .wrapping_mul(1_099_511_628_211)
+            .wrapping_add(*token as i64);
     }
     release(bytes.max(1));
     Ok(format!(
@@ -358,7 +366,10 @@ mod tests {
             "cosine_similarity",
             r#"{"a":[1.0,2.0,3.0],"b":[1.0,2.0,3.0]}"#,
         );
-        assert!(out.contains("\"result_scaled_i64\":100000"), "cosine output was {out}");
+        assert!(
+            out.contains("\"result_scaled_i64\":100000"),
+            "cosine output was {out}"
+        );
         assert!(!out.contains("committable_int"));
         assert_eq!(KERNEL_OPS[0], "dot");
     }
@@ -371,7 +382,10 @@ mod tests {
             "matmul_q8",
             r#"{"rows":2,"cols":2,"inner":2,"lhs":[1.0,2.0,3.0,4.0],"rhs":[2.0,0.0,1.0,2.0]}"#,
         );
-        assert!(out.contains("\"scaled_1e5\":[400000,400000,1000000,800000]"), "{out}");
+        assert!(
+            out.contains("\"scaled_1e5\":[400000,400000,1000000,800000]"),
+            "{out}"
+        );
         assert!(!out.contains("committable_int"));
     }
 

@@ -1,4 +1,5 @@
 //! Store identity. The base tag `v1` does not have this module.
+#![allow(dead_code)]
 pub const ID: &str = "apple";
 pub const STORE: &str = "app-store";
 pub const OS: &str = "ios";

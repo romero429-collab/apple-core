@@ -1,18 +1,12 @@
 load("//bazel:defs.bzl", "core_build_kernel")
 
-# One ruleset. Host links //:core_build_layer2 beside //core:kernel.
-#   bazel build //:core_build_layer2_mobile_stub
-#   bazel build //:core_build_layer2
-# iOS and Android select //operator/synthetic_mobile:synthetic_layer2.
-# The C stub stays available as //:core_build_layer2_mobile_stub.
-# That select does not replace the runtime handshake.
-
-exports_files(["operator/mobile_plugin.mojo"])
+# App Store build. //:core_build_layer2 is the synthetic static archive.
+# //:core_build_layer2_mobile_stub is handshake 0.
+# The podspec passes -force_load. Mojo is not a target.
 
 core_build_kernel(
     name = "core_build",
     bridge_hdrs = ["bridge/kernel.h"],
-    mojo_srcs = ["operator/mobile_plugin.mojo"],
     stub_hdrs = ["operator/include/operator_abi.h"],
     stub_srcs = ["operator/stub/operator_stub.c"],
 )

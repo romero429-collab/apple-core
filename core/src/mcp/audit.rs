@@ -19,17 +19,21 @@ pub struct AuditLog {
 }
 
 impl AuditLog {
-    pub fn record(&self, session_id: &str, origin: &str, method: &str, decision: &str, payload: &str) {
-        self.entries
-            .lock()
-            .expect("audit lock")
-            .push(AuditEntry {
-                session_id: session_id.to_string(),
-                origin: origin.to_string(),
-                method: method.to_string(),
-                decision: decision.to_string(),
-                payload: payload.to_string(),
-            });
+    pub fn record(
+        &self,
+        session_id: &str,
+        origin: &str,
+        method: &str,
+        decision: &str,
+        payload: &str,
+    ) {
+        self.entries.lock().expect("audit lock").push(AuditEntry {
+            session_id: session_id.to_string(),
+            origin: origin.to_string(),
+            method: method.to_string(),
+            decision: decision.to_string(),
+            payload: payload.to_string(),
+        });
     }
 
     pub fn entries(&self) -> Vec<AuditEntry> {

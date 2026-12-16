@@ -8,11 +8,10 @@
     "version": { "const": "0.1.0" },
     "handshake_codes": {
       "type": "object",
-      "required": ["native_mojo", "synthetic_mobile", "stub"],
+      "required": ["synthetic", "reroute"],
       "properties": {
-        "native_mojo": { "const": 2 },
-        "synthetic_mobile": { "const": 1 },
-        "stub": { "const": 0 }
+        "synthetic": { "const": 1 },
+        "reroute": { "const": 0 }
       }
     },
     "outer_mcp_methods": {

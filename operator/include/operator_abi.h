@@ -1,13 +1,12 @@
-/* Layer 2 C ABI.
+/* App Store Layer 2 C ABI.
  * core_build_plugin_handshake:
- *   2  native Mojo (Linux, macOS, server)
- *   1  synthetic mobile operator (iOS, Android)
- *   0  stub. Layer 1 routes the job through the bridge.
- * The device probe is a separate check: dot([1, 1], [1, 1]) = 2.
- * core_build_mojo_execute returns a candidate. Layer 1 commits it only
- * when the integer matches the product Layer 1 recomputes.
- * On iOS, a static archive of these symbols needs -force_load. Xcode
- * strips archives that Swift does not reference by name.
+ *   1  synthetic operator. The kernel routes the job to the operator.
+ *   any other value, including 0, reroutes the job to the host.
+ * There is no native Mojo handshake on this fork.
+ * The iOS podspec passes -force_load so Xcode does not strip this archive.
+ * core_build_mojo_execute is the historical symbol name. It returns a
+ * candidate. Layer 1 commits it only when the integer matches the product
+ * Layer 1 recomputes.
  */
 #ifndef CORE_BUILD_OPERATOR_ABI_H
 #define CORE_BUILD_OPERATOR_ABI_H
@@ -21,7 +20,6 @@ extern "C" {
 
 #define CORE_BUILD_HANDSHAKE_STUB 0
 #define CORE_BUILD_HANDSHAKE_SYNTHETIC 1
-#define CORE_BUILD_HANDSHAKE_MOJO 2
 
 int64_t core_build_plugin_handshake(void);
 

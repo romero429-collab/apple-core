@@ -13,7 +13,8 @@ fn server(layer: Layer) -> (MainframeMcpServer, Arc<Mutex<Kernel>>) {
     let kernel = Arc::new(Mutex::new(Kernel::boot(DEMO_SEED)));
     let token = kernel.lock().unwrap().token(layer).unwrap().to_string();
     let caller = CallerContext::bind("test", layer.as_str(), token);
-    let server = MainframeMcpServer::bind(Arc::clone(&kernel), caller, Arc::new(AuditLog::default()));
+    let server =
+        MainframeMcpServer::bind(Arc::clone(&kernel), caller, Arc::new(AuditLog::default()));
     (server, kernel)
 }
 
@@ -60,17 +61,19 @@ fn schedule_is_replayed_from_the_kernel_log() {
     assert_ne!(result.is_error, Some(true));
     let mut guard = kernel.lock().unwrap();
     let token = guard.token(Layer::Bridge).unwrap().to_string();
-    let replay: serde_json::Value = serde_json::from_str(&guard.dispatch_json(
-        &json!({
-            "v": 1,
-            "id": "replay",
-            "layer": "bridge",
-            "op": "log.replay",
-            "capability": token,
-            "payload": {}
-        })
-        .to_string(),
-    ))
+    let replay: serde_json::Value = serde_json::from_str(
+        &guard.dispatch_json(
+            &json!({
+                "v": 1,
+                "id": "replay",
+                "layer": "bridge",
+                "op": "log.replay",
+                "capability": token,
+                "payload": {}
+            })
+            .to_string(),
+        ),
+    )
     .unwrap();
     assert_eq!(replay["result"]["match"], true);
     assert_eq!(replay["result"]["replay_hash"], guard.state_hash());
@@ -79,13 +82,18 @@ fn schedule_is_replayed_from_the_kernel_log() {
 #[test]
 fn http_gateway_is_off_by_default() {
     let kernel = Arc::new(Mutex::new(Kernel::boot(DEMO_SEED)));
-    let token = kernel.lock().unwrap().token(Layer::Bridge).unwrap().to_string();
+    let token = kernel
+        .lock()
+        .unwrap()
+        .token(Layer::Bridge)
+        .unwrap()
+        .to_string();
     let err = start_opt_in_http_gateway(&HttpGatewayConfig::default(), kernel, &token).unwrap_err();
     assert!(err.contains("enabled = false"));
 }
 
 #[test]
-fn compute_without_a_plugin_uses_the_bridge() {
+fn compute_without_a_plugin_uses_the_host_reroute() {
     let (mcp, _kernel) = server(Layer::Ui);
     let result = mcp
         .execute_compute(Parameters(ComputeParams {
@@ -97,7 +105,7 @@ fn compute_without_a_plugin_uses_the_bridge() {
         .unwrap();
     assert_ne!(result.is_error, Some(true));
     let body = text(&result);
-    assert!(body.contains("\"via\":\"bridge\""));
+    assert!(body.contains("\"via\":\"host\""));
     assert!(body.contains("\"value\":11"));
     assert!(body.contains("\"checked_by\":\"core\""));
 }
@@ -108,7 +116,9 @@ fn outer_gateway_cannot_open_the_inner_lock() {
     let denied = sys.open_inner_lock("bad", CallerOrigin::Layer5Ui);
     assert!(denied.is_err());
     assert!(denied.err().unwrap().contains("SECURITY_DENIED"));
-    assert!(sys.open_outer_gateway("ui", CallerOrigin::Layer1Internal).is_err());
+    assert!(sys
+        .open_outer_gateway("ui", CallerOrigin::Layer1Internal)
+        .is_err());
 }
 
 #[test]
@@ -159,17 +169,19 @@ fn inner_lock_writes_and_the_outer_door_can_read_it() {
     let kernel = sys.kernel();
     let mut guard = kernel.lock().unwrap();
     let token = guard.token(Layer::Bridge).unwrap().to_string();
-    let replay: serde_json::Value = serde_json::from_str(&guard.dispatch_json(
-        &json!({
-            "v": 1,
-            "id": "replay",
-            "layer": "bridge",
-            "op": "log.replay",
-            "capability": token,
-            "payload": {}
-        })
-        .to_string(),
-    ))
+    let replay: serde_json::Value = serde_json::from_str(
+        &guard.dispatch_json(
+            &json!({
+                "v": 1,
+                "id": "replay",
+                "layer": "bridge",
+                "op": "log.replay",
+                "capability": token,
+                "payload": {}
+            })
+            .to_string(),
+        ),
+    )
     .unwrap();
     assert_eq!(replay["result"]["match"], true);
 }

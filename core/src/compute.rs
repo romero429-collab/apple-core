@@ -1,8 +1,7 @@
 //! Host-registered Layer 2 probe.
 //!
-//! `//core:kernel` does not link `//:core_build_layer2`. The host registers
-//! the C handshake after it links that library. No registration means the
-//! JSON probe is used, and only when the mojo feature is on.
+//! The host registers the C handshake after it links the synthetic library.
+//! Code `1` is synthetic. Any other code is the host reroute.
 
 use std::sync::Mutex;
 

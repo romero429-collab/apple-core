@@ -34,21 +34,12 @@ fn the_six_layers_share_one_kernel_and_two_doors() {
 
     {
         let mut guard = kernel.lock().unwrap();
-        let device = send(
-            &mut guard,
-            "device",
-            Layer::Host,
-            "operator.handshake",
-            json!({"target": "mobile", "probe": 0}),
-        );
-        assert_eq!(device["result"]["via"], "pending");
-
         let plugin = send(
             &mut guard,
             "plugin",
             Layer::Host,
             "operator.handshake",
-            json!({"target": "mobile", "probe": 2}),
+            json!({"target": "mobile"}),
         );
         assert_eq!(plugin["result"]["backend"], "synthetic");
         assert_eq!(plugin["result"]["via"], "operator");
@@ -116,17 +107,19 @@ fn the_six_layers_share_one_kernel_and_two_doors() {
         assert_eq!(due["result"]["tasks"][0]["id"], "pay");
 
         let token = guard.token(Layer::Bridge).unwrap().to_string();
-        let replay: Value = serde_json::from_str(&guard.dispatch_json(
-            &json!({
-                "v": 1,
-                "id": "replay",
-                "layer": "bridge",
-                "op": "log.replay",
-                "capability": token,
-                "payload": {}
-            })
-            .to_string(),
-        ))
+        let replay: Value = serde_json::from_str(
+            &guard.dispatch_json(
+                &json!({
+                    "v": 1,
+                    "id": "replay",
+                    "layer": "bridge",
+                    "op": "log.replay",
+                    "capability": token,
+                    "payload": {}
+                })
+                .to_string(),
+            ),
+        )
         .unwrap();
         assert_eq!(replay["result"]["match"], true);
     }
